@@ -2,7 +2,7 @@ use antithesis_sdk::random::AntithesisRng;
 use rand::RngExt;
 use s2_sdk::{
     S2Stream,
-    error::ReadSessionError,
+    error::S2Error,
     read_session::ReadSessionConfig,
     types::{
         AppendInput, AppendRecord, AppendRecordBatch, CommandRecord, FencingToken, ReadInput,
@@ -420,12 +420,13 @@ pub async fn client(
 }
 
 #[tracing::instrument(level = Level::TRACE, skip_all)]
-async fn resolve_read_tail(
-    mut stream: impl Stream<Item = Result<SequencedRecord, ReadSessionError>> + Unpin,
+async fn resolve_read_tail<E: Into<S2Error>>(
+    mut stream: impl Stream<Item = Result<SequencedRecord, E>> + Unpin,
 ) -> eyre::Result<CallFinish> {
     let mut tail = 0;
     let mut stream_hash = 0;
     while let Some(resp) = stream.next().await {
+        let resp = resp.map_err(Into::<S2Error>::into);
         trace!(?resp, "read response");
         match resp {
             Ok(record) => {
@@ -433,7 +434,7 @@ async fn resolve_read_tail(
                 tail = record.seq_num + 1;
             }
             // Reading from seq_num 0 on an empty stream reports unwritten at tail 0.
-            Err(ReadSessionError::ReadUnwritten(err)) if err.tail.seq_num == tail => {
+            Err(S2Error::ReadUnwritten(err)) if err.tail.seq_num == tail => {
                 break;
             }
             Err(e) => {
@@ -597,16 +598,16 @@ async fn append(
     })
 }
 
-async fn collect_record_hashes(
-    mut stream: impl Stream<Item = Result<SequencedRecord, ReadSessionError>> + Unpin,
+async fn collect_record_hashes<E: Into<S2Error>>(
+    mut stream: impl Stream<Item = Result<SequencedRecord, E>> + Unpin,
 ) -> eyre::Result<(u64, Vec<u64>)> {
     let mut tail = 0;
     let mut record_hashes = Vec::new();
     while let Some(resp) = stream.next().await {
-        let record = match resp {
+        let record = match resp.map_err(Into::<S2Error>::into) {
             Ok(record) => record,
             // Reading from seq_num 0 on an empty stream reports unwritten at tail 0.
-            Err(ReadSessionError::ReadUnwritten(err)) if err.tail.seq_num == tail => {
+            Err(S2Error::ReadUnwritten(err)) if err.tail.seq_num == tail => {
                 break;
             }
             Err(e) => return Err(eyre::eyre!(e)),
@@ -767,8 +768,8 @@ mod tests {
         SequencedRecord::new(seq_num, body, Vec::new(), 0)
     }
 
-    fn unwritten(seq_num: u64) -> ReadSessionError {
-        ReadSessionError::ReadUnwritten(s2_sdk::error::ReadUnwrittenError::new(
+    fn unwritten(seq_num: u64) -> S2Error {
+        S2Error::ReadUnwritten(s2_sdk::error::ReadUnwrittenError::new(
             s2_sdk::types::StreamPosition::new(seq_num, 0),
         ))
     }
