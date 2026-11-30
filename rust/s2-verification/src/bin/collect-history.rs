@@ -1,5 +1,5 @@
 use clap::{Parser, ValueEnum};
-use eyre::eyre;
+use eyre::{WrapErr, eyre};
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use s2_sdk::{
@@ -11,6 +11,7 @@ use s2_verification::history::{
     CallFinish, Event, LabeledEvent, client, fencing_token_client, final_read, initialize_tail,
     match_seq_num_client, read_all_record_hashes,
 };
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -113,19 +114,22 @@ async fn main() -> eyre::Result<()> {
         .await?;
     }
 
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock normal behavior");
+    let output_dir = Path::new("./data");
+    let path = output_dir.join(format!("records.{}.jsonl", now.as_secs()));
+    tokio::fs::create_dir_all(output_dir)
+        .await
+        .wrap_err_with(|| format!("create history output directory {}", output_dir.display()))?;
+    let file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .await
+        .wrap_err_with(|| format!("open history output file {}", path.display()))?;
+
     let writer = tokio::spawn(async move {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock normal behavior");
-
-        let path = format!("./data/records.{}.jsonl", now.as_secs());
-        let file = tokio::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .await
-            .expect("output file");
-
         let mut writer = tokio::io::BufWriter::new(file);
         while let Some(record) = history_rx.recv().await {
             let mut json = serde_json::to_string(&record).expect("serialize record");
@@ -138,7 +142,7 @@ async fn main() -> eyre::Result<()> {
         writer.flush().await.expect("flush writer");
         info!("writer finished");
 
-        println!("{path}");
+        println!("{}", path.display());
     });
 
     debug!("starting concurrent clients");
