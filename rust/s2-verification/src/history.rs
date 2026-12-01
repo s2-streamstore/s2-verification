@@ -5,8 +5,8 @@ use s2_sdk::{
     error::S2Error,
     read_session::ReadSessionConfig,
     types::{
-        AppendInput, AppendRecord, AppendRecordBatch, CommandRecord, FencingToken, ReadInput,
-        ReadStart, SequencedRecord,
+        AppendInput, AppendRecord, CommandRecord, FencingToken, ReadInput, ReadStart,
+        SequencedRecord,
     },
 };
 use serde::Serialize;
@@ -54,7 +54,7 @@ pub fn chain_hash(stream_hash: u64, record_hash: u64) -> u64 {
 }
 
 pub struct GeneratedBatch {
-    batch: AppendRecordBatch,
+    batch: Vec<AppendRecord>,
     record_hashes: Vec<u64>,
 }
 
@@ -76,16 +76,16 @@ pub fn generate_records(num_records: usize) -> eyre::Result<GeneratedBatch> {
         // Compute hash before creating record
         record_hashes.push(xxh3_64(&body));
 
-        let record = AppendRecord::new(body)?;
+        let record = AppendRecord::new(body);
         let metered_size = record.metered_bytes();
 
         batch_bytes += metered_size;
         records.push(record);
     }
 
-    let batch = AppendRecordBatch::try_from_iter(records)?;
+    eyre::ensure!(!records.is_empty(), "generated batch must not be empty");
     Ok(GeneratedBatch {
-        batch,
+        batch: records,
         record_hashes,
     })
 }
@@ -213,7 +213,7 @@ pub async fn fencing_token_client(
             let fence_record: AppendRecord = CommandRecord::fence(my_token.clone()).into();
             // For fence commands, the body is the token bytes - compute hash
             let token_xxh3 = xxh3_64(my_token.as_bytes());
-            let set_token_batch = AppendRecordBatch::try_from_iter([fence_record])?;
+            let set_token_batch = vec![fence_record];
             let fin = append(
                 history_tx.clone(),
                 stream.clone(),
@@ -533,7 +533,7 @@ async fn check_tail(
 async fn append(
     history_tx: UnboundedSender<LabeledEvent>,
     stream: S2Stream,
-    records: AppendRecordBatch,
+    records: Vec<AppendRecord>,
     client_id: u64,
     op_id: u64,
     match_seq_num: Option<u64>,
