@@ -562,7 +562,7 @@ async fn append(
         op_id,
     })?;
 
-    let mut input = AppendInput::new(records);
+    let mut input = AppendInput::from(records);
     if let Some(match_seq_num) = match_seq_num {
         input = input.with_match_seq_num(match_seq_num);
     }
