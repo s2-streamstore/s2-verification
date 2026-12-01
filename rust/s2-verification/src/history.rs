@@ -3,7 +3,6 @@ use rand::RngExt;
 use s2_sdk::{
     S2Stream,
     error::S2Error,
-    read_session::ReadSessionConfig,
     types::{
         AppendInput, AppendRecord, CommandRecord, FencingToken, ReadInput, ReadStart,
         SequencedRecord,
@@ -469,7 +468,6 @@ async fn read_session(
         ReadInput::from(ReadStart::SeqNum(0))
             // Read must include a limit, otherwise we will enter a tailing session.
             .with_count(u64::MAX),
-        ReadSessionConfig::default(),
     );
 
     let finish = match read_session {
@@ -628,7 +626,6 @@ pub async fn read_all_record_hashes(stream: &S2Stream) -> eyre::Result<(u64, Vec
             ReadInput::from(ReadStart::SeqNum(0))
                 // Read must include a limit, otherwise we will enter a tailing session.
                 .with_count(u64::MAX),
-            ReadSessionConfig::default(),
         )
         .map_err(|e| eyre::eyre!(e))?;
     collect_record_hashes(session).await
