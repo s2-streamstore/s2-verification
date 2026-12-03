@@ -65,7 +65,7 @@ async fn main() -> eyre::Result<()> {
 
     let setup_config = S2Config::from_env()?.with_retry(
         RetryConfig::new()
-            .with_max_attempts(1024)?
+            .with_max_attempts(1024)
             .with_min_base_delay(Duration::from_millis(1000)),
     );
 
@@ -80,12 +80,7 @@ async fn main() -> eyre::Result<()> {
         .await
     {
         Ok(_) => true,
-        Err(e)
-            if e.server_error().and_then(|error| error.known_code())
-                == Some(ErrorCode::ResourceAlreadyExists) =>
-        {
-            true
-        }
+        Err(e) if e.has_error_code(ErrorCode::ResourceAlreadyExists) => true,
         Err(e) => return Err(eyre!(e)),
     };
 
