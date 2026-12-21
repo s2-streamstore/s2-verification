@@ -1,3 +1,4 @@
+use antithesis_sdk::random::AntithesisRng;
 use clap::{Parser, ValueEnum};
 use eyre::eyre;
 use futures::StreamExt;
@@ -151,6 +152,7 @@ async fn main() -> eyre::Result<()> {
                 client_ids.clone(),
                 op_ids.clone(),
                 history_tx.clone(),
+                AntithesisRng,
             )),
             Workflow::MatchSeqNum => Box::pin(match_seq_num_client(
                 num_ops_per_client,
@@ -158,6 +160,7 @@ async fn main() -> eyre::Result<()> {
                 client_ids.clone(),
                 op_ids.clone(),
                 history_tx.clone(),
+                AntithesisRng,
             )),
             Workflow::Fencing => Box::pin(fencing_token_client(
                 num_ops_per_client,
@@ -165,6 +168,7 @@ async fn main() -> eyre::Result<()> {
                 client_ids.clone(),
                 op_ids.clone(),
                 history_tx.clone(),
+                AntithesisRng,
             )),
         };
 
