@@ -195,7 +195,30 @@ pub async fn fencing_token_client(
     client_id_atomic: Arc<AtomicU64>,
     op_id_atomic: Arc<AtomicU64>,
     history_tx: UnboundedSender<LabeledEvent>,
+    rng: impl Rng,
+) -> eyre::Result<Vec<LabeledEvent>> {
+    fencing_token_client_with_initial_tail(
+        num_ops,
+        stream,
+        client_id_atomic,
+        op_id_atomic,
+        history_tx,
+        rng,
+        0,
+    )
+    .await
+}
+
+/// Like [`fencing_token_client`], but seeds the initial `match_seq_num` guess from
+/// `initial_tail` so the first fence attempt can succeed on a non-empty stream.
+pub async fn fencing_token_client_with_initial_tail(
+    num_ops: usize,
+    stream: S2Stream,
+    client_id_atomic: Arc<AtomicU64>,
+    op_id_atomic: Arc<AtomicU64>,
+    history_tx: UnboundedSender<LabeledEvent>,
     mut rng: impl Rng,
+    initial_tail: u64,
 ) -> eyre::Result<Vec<LabeledEvent>> {
     const ATTEMPT_TO_SET_FENCE_TOKEN_EVERY: usize = 100;
 
@@ -203,7 +226,7 @@ pub async fn fencing_token_client(
     let my_token = FencingToken::generate(6)?;
     debug!(?my_token);
     let mut deferred = Vec::new();
-    let mut expected_next_seq_num = 0;
+    let mut expected_next_seq_num = initial_tail;
     'samples: for sample in 0..num_ops {
         let op_id = op_id_atomic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if sample % ATTEMPT_TO_SET_FENCE_TOKEN_EVERY == 0 {
@@ -305,11 +328,34 @@ pub async fn match_seq_num_client(
     client_id_atomic: Arc<AtomicU64>,
     op_id_atomic: Arc<AtomicU64>,
     history_tx: UnboundedSender<LabeledEvent>,
+    rng: impl Rng,
+) -> eyre::Result<Vec<LabeledEvent>> {
+    match_seq_num_client_with_initial_tail(
+        num_ops,
+        stream,
+        client_id_atomic,
+        op_id_atomic,
+        history_tx,
+        rng,
+        0,
+    )
+    .await
+}
+
+/// Like [`match_seq_num_client`], but seeds the initial `match_seq_num` guess from
+/// `initial_tail` for a non-empty stream.
+pub async fn match_seq_num_client_with_initial_tail(
+    num_ops: usize,
+    stream: S2Stream,
+    client_id_atomic: Arc<AtomicU64>,
+    op_id_atomic: Arc<AtomicU64>,
+    history_tx: UnboundedSender<LabeledEvent>,
     mut rng: impl Rng,
+    initial_tail: u64,
 ) -> eyre::Result<Vec<LabeledEvent>> {
     let mut client_id = client_id_atomic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut deferred = Vec::new();
-    let mut expected_next_seq_num = 0;
+    let mut expected_next_seq_num = initial_tail;
     'samples: for sample in 0..num_ops {
         debug!(?client_id, ?sample);
         let op_id = op_id_atomic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);

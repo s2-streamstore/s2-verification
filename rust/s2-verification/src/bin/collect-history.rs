@@ -1,6 +1,6 @@
 use antithesis_sdk::random::AntithesisRng;
 use clap::{Parser, ValueEnum};
-use eyre::eyre;
+use eyre::{WrapErr, eyre};
 use futures::StreamExt;
 use futures::stream::FuturesUnordered;
 use s2_sdk::{
@@ -9,8 +9,8 @@ use s2_sdk::{
     types::{AppendRetryPolicy, BasinName, CreateStreamInput, RetryConfig, S2Config, StreamName},
 };
 use s2_verification::history::{
-    CallFinish, Event, LabeledEvent, client, fencing_token_client, final_read, initialize_tail,
-    match_seq_num_client, read_all_record_hashes,
+    CallFinish, Event, LabeledEvent, client, fencing_token_client_with_initial_tail, final_read,
+    initialize_tail, match_seq_num_client_with_initial_tail, read_all_record_hashes,
 };
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
@@ -109,19 +109,21 @@ async fn main() -> eyre::Result<()> {
         .await?;
     }
 
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("clock normal behavior");
+    tokio::fs::create_dir_all("./data")
+        .await
+        .wrap_err("failed to create history output directory ./data")?;
+    let path = format!("./data/records.{}.jsonl", now.as_secs());
+    let file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .await
+        .wrap_err_with(|| format!("failed to open history output file {path}"))?;
+
     let writer = tokio::spawn(async move {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock normal behavior");
-
-        let path = format!("./data/records.{}.jsonl", now.as_secs());
-        let file = tokio::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)
-            .await
-            .expect("output file");
-
         let mut writer = tokio::io::BufWriter::new(file);
         while let Some(record) = history_rx.recv().await {
             let mut json = serde_json::to_string(&record).expect("serialize record");
@@ -154,21 +156,23 @@ async fn main() -> eyre::Result<()> {
                 history_tx.clone(),
                 AntithesisRng,
             )),
-            Workflow::MatchSeqNum => Box::pin(match_seq_num_client(
+            Workflow::MatchSeqNum => Box::pin(match_seq_num_client_with_initial_tail(
                 num_ops_per_client,
                 stream_client,
                 client_ids.clone(),
                 op_ids.clone(),
                 history_tx.clone(),
                 AntithesisRng,
+                tail,
             )),
-            Workflow::Fencing => Box::pin(fencing_token_client(
+            Workflow::Fencing => Box::pin(fencing_token_client_with_initial_tail(
                 num_ops_per_client,
                 stream_client,
                 client_ids.clone(),
                 op_ids.clone(),
                 history_tx.clone(),
                 AntithesisRng,
+                tail,
             )),
         };
 
