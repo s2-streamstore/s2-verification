@@ -1,5 +1,4 @@
-use antithesis_sdk::random::AntithesisRng;
-use rand::RngExt;
+use rand::{Rng, RngExt};
 use s2_sdk::{
     S2Stream,
     error::S2Error,
@@ -59,11 +58,10 @@ pub struct GeneratedBatch {
 
 /// Create a batch of records containing random data.
 /// Returns the batch and the xxh3 hash of each record's body.
-pub fn generate_records(num_records: usize) -> eyre::Result<GeneratedBatch> {
+pub fn generate_records(num_records: usize, rng: &mut impl Rng) -> eyre::Result<GeneratedBatch> {
     let mut records = Vec::new();
     let mut batch_bytes: usize = 0;
     let mut record_hashes = Vec::new();
-    let mut rng = AntithesisRng;
 
     while records.len() < num_records && batch_bytes + PER_RECORD_OVERHEAD < MAX_BATCH_BYTES {
         let record_body_budget = MAX_BATCH_BYTES - batch_bytes - PER_RECORD_OVERHEAD;
@@ -149,8 +147,8 @@ pub struct LabeledEvent {
     op_id: u64,
 }
 
-fn random_op() -> Op {
-    match AntithesisRng.random_range(0..3) {
+fn random_op(rng: &mut impl Rng) -> Op {
+    match rng.random_range(0..3) {
         0 => Op::Append,
         1 => Op::Read,
         2 => Op::CheckTail,
@@ -197,6 +195,7 @@ pub async fn fencing_token_client(
     client_id_atomic: Arc<AtomicU64>,
     op_id_atomic: Arc<AtomicU64>,
     history_tx: UnboundedSender<LabeledEvent>,
+    mut rng: impl Rng,
 ) -> eyre::Result<Vec<LabeledEvent>> {
     const ATTEMPT_TO_SET_FENCE_TOKEN_EVERY: usize = 100;
 
@@ -243,12 +242,13 @@ pub async fn fencing_token_client(
             }
         } else {
             debug!(?client_id, ?sample);
-            let resp = match random_op() {
+            let resp = match random_op(&mut rng) {
                 Op::Append => {
+                    let num_records = rng.random_range(1..1000);
                     let GeneratedBatch {
                         batch,
                         record_hashes,
-                    } = generate_records(AntithesisRng.random_range(1..1000))?;
+                    } = generate_records(num_records, &mut rng)?;
                     let fin = append(
                         history_tx.clone(),
                         stream.clone(),
@@ -305,6 +305,7 @@ pub async fn match_seq_num_client(
     client_id_atomic: Arc<AtomicU64>,
     op_id_atomic: Arc<AtomicU64>,
     history_tx: UnboundedSender<LabeledEvent>,
+    mut rng: impl Rng,
 ) -> eyre::Result<Vec<LabeledEvent>> {
     let mut client_id = client_id_atomic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut deferred = Vec::new();
@@ -312,12 +313,13 @@ pub async fn match_seq_num_client(
     'samples: for sample in 0..num_ops {
         debug!(?client_id, ?sample);
         let op_id = op_id_atomic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let resp = match random_op() {
+        let resp = match random_op(&mut rng) {
             Op::Append => {
+                let num_records = rng.random_range(1..1000);
                 let GeneratedBatch {
                     batch,
                     record_hashes,
-                } = generate_records(AntithesisRng.random_range(1..1000))?;
+                } = generate_records(num_records, &mut rng)?;
                 let fin = append(
                     history_tx.clone(),
                     stream.clone(),
@@ -372,18 +374,20 @@ pub async fn client(
     client_id_atomic: Arc<AtomicU64>,
     op_id_atomic: Arc<AtomicU64>,
     history_tx: UnboundedSender<LabeledEvent>,
+    mut rng: impl Rng,
 ) -> eyre::Result<Vec<LabeledEvent>> {
     let mut client_id = client_id_atomic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let mut deferred = Vec::new();
     'samples: for sample in 0..num_ops {
         debug!(?client_id, ?sample);
         let op_id = op_id_atomic.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        match random_op() {
+        match random_op(&mut rng) {
             Op::Append => {
+                let num_records = rng.random_range(1..1000);
                 let GeneratedBatch {
                     batch,
                     record_hashes,
-                } = generate_records(AntithesisRng.random_range(1..1000))?;
+                } = generate_records(num_records, &mut rng)?;
                 let fin = append(
                     history_tx.clone(),
                     stream.clone(),
